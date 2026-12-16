@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
 <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-<title>Daily Crew Roster v7.0</title>
+<title>Daily Crew Roster v7.1</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -571,7 +571,7 @@
 
 <div class="gate-screen" id="gateScreen">
   <form class="gate-card" id="gateForm">
-    <h2>Roster Access <span class="ver-tag">v7.0</span></h2>
+    <h2>Roster Access <span class="ver-tag">v7.1</span></h2>
     <p>Enter password to view daily crew assignments.</p>
     <input type="password" class="gate-input" id="gatePasswordInput" placeholder="Password" autocomplete="current-password" required />
     <button type="submit" class="gate-btn">Unlock</button>
@@ -582,7 +582,7 @@
 <div class="app-shell hidden" id="appShell">
   <header>
     <div class="brand">
-      <h1>Daily Crew Roster <span class="ver-tag">v7.0</span></h1>
+      <h1>Daily Crew Roster <span class="ver-tag">v7.1</span></h1>
       <div class="meta" id="rosterMeta">Empty • Resets at 02:00</div>
     </div>
     <button type="button" class="btn-ghost" id="lockBtn">Lock</button>
@@ -617,21 +617,21 @@
   <div class="modal-backdrop" id="updateModal">
     <div class="modal-card">
       <div class="modal-top">
-        <h2>Roster Update <span class="ver-tag">v7.0</span></h2>
+        <h2>Roster Update <span class="ver-tag">v7.1</span></h2>
         <button class="btn-ghost" id="closeModalBtn">Close</button>
       </div>
 
       <div class="section-box">
         <h3>AI Photo Auto-Read (Recommended)</h3>
         <ol class="steps">
-          <li>Select or take photos of today's posted roster in page order.</li>
-          <li>Tap <strong>Scan &amp; Apply</strong> — AI reads the photos and updates the shared roster automatically.</li>
+          <li>Select or take <strong>all</strong> photos of today's posted roster in page order (up to 30 pages at once).</li>
+          <li>Tap <strong>Scan &amp; Apply</strong> — the app automatically splits into smart overlapping batches and merges everything cleanly.</li>
           <li>Updates within 10 min append to matching crews; updates after 10 min replace those crews. Full reset at 02:00 AM.</li>
         </ol>
 
         <label class="photo-drop" id="photoDropZone" for="photoInput">
           <div class="photo-drop-title">Tap to Select / Take Roster Photos</div>
-          <div class="photo-drop-sub" id="photoDropSub">Supports multiple pages at once (auto-compressed)</div>
+          <div class="photo-drop-sub" id="photoDropSub">Up to 30 pages at once (auto-batched, high-clarity OCR)</div>
         </label>
         <input type="file" id="photoInput" class="photo-input-hidden" accept="image/*" multiple />
 
@@ -679,14 +679,14 @@ Rules:
         </div>
       </details>
 
-      <div class="build-note">Version v7.0 • AI Photo OCR • Anonymous Auth Mode</div>
+      <div class="build-note">Version v7.1 • Auto-Batch AI OCR • Anonymous Auth Mode</div>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  const APP_VERSION = "v7.0";
+  const APP_VERSION = "v7.1";
   const ACCESS_PASSWORD = "acroster";
   const AUTH_SESSION_KEY = "daily_crew_roster_unlocked_v1";
   const ID_TOKEN_KEY = "daily_crew_roster_anon_token_v1";
@@ -709,7 +709,10 @@ Rules:
   };
   const FIREBASE_SDK_VERSION = "13.5.1";
   const AI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
-  const MAX_PHOTOS_PER_SCAN = 8;
+  const MAX_PHOTOS_PER_SCAN = 30;
+  const AI_BATCH_SIZE = 5;
+  const AI_BATCH_OVERLAP = 1;
+  const AI_BATCH_PAUSE_MS = 1200;
 
   const RESET_HOUR = 2;
   const HOLD_RESET_MS = 1200;
@@ -1306,7 +1309,7 @@ Rules:
     aiScanPreviewBtn.disabled = !hasPhotos || aiBusy;
     photoDropSub.textContent = hasPhotos
       ? `${selectedPhotos.length} photo${selectedPhotos.length > 1 ? "s" : ""} ready — tap to add more (max ${MAX_PHOTOS_PER_SCAN})`
-      : "Supports multiple pages at once (auto-compressed)";
+      : "Up to 30 pages at once (auto-batched, high-clarity OCR)";
   }
 
   function addPhotoFiles(fileList) {
@@ -1361,8 +1364,10 @@ Rules:
   }
 
   async function compressPhotoToGenerativePart(file) {
-    const MAX_DIM = 2048;
-    const QUALITY = 0.85;
+    // High-clarity OCR preset: 2560px long edge + 0.92 JPEG keeps small digits (empId/time) razor-sharp
+    // while reducing multi-MB phone photos to ~500-800KB for fast, reliable mobile uploads.
+    const MAX_DIM = 2560;
+    const QUALITY = 0.92;
     try {
       const bitmapUrl = URL.createObjectURL(file);
       try {
@@ -1440,37 +1445,107 @@ Rules:
     return cachedAiModules;
   }
 
-  async function extractRosterWithAI(photoItems) {
-    const { ai, aiMod, responseSchema } = await loadFirebaseAI();
-    const parts = [promptText.textContent || ""];
-    for (const item of photoItems) {
-      parts.push(await compressPhotoToGenerativePart(item.file));
+  function buildOverlappingBatches(items) {
+    const n = items.length;
+    if (n <= AI_BATCH_SIZE + 1) {
+      return [{ start: 0, end: n, items: items.slice(0, n) }];
     }
+    const step = Math.max(1, AI_BATCH_SIZE - AI_BATCH_OVERLAP);
+    const batches = [];
+    let start = 0;
+    while (start < n) {
+      let end = Math.min(n, start + AI_BATCH_SIZE);
+      // Avoid a tiny 1-page tail batch by absorbing it into the final batch
+      if (n - end === 1) end = n;
+      batches.push({ start, end, items: items.slice(start, end) });
+      if (end >= n) break;
+      start += step;
+    }
+    return batches;
+  }
 
-    let lastErr = null;
-    for (const modelName of AI_MODELS) {
-      try {
-        const model = aiMod.getGenerativeModel(ai, {
-          model: modelName,
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: "application/json",
-            responseSchema
-          }
-        });
-        const result = await model.generateContent(parts);
-        const text = result.response.text();
-        if (!text || !text.trim()) throw new Error("AI returned an empty response.");
-        return { text: extractJsonText(text), modelName };
-      } catch (err) {
-        lastErr = err;
-        const msg = String(err && err.message ? err.message : err || "");
-        if (/403|referrer|permission|unauthorized|api key/i.test(msg)) {
-          throw err;
+  function combineBatchResults(batchParsedList) {
+    let preparedDate = "";
+    const combinedMap = new Map();
+
+    for (const parsed of batchParsedList) {
+      const { preparedDate: batchDate, incomingGroups } = parseIncomingCrews(parsed);
+      if (!preparedDate && batchDate) preparedDate = batchDate;
+      for (const g of incomingGroups) {
+        if (!combinedMap.has(g.crew)) {
+          combinedMap.set(g.crew, { crew: g.crew, members: [] });
+        }
+        const target = combinedMap.get(g.crew).members;
+        for (const m of g.members) {
+          appendMemberUnique(target, m);
         }
       }
     }
-    throw lastErr || new Error("AI extraction failed.");
+
+    const crewGroups = Array.from(combinedMap.values()).filter(g => g.members.length > 0);
+    if (crewGroups.length === 0) {
+      throw new Error("No valid crew members found in the scanned photos.");
+    }
+    return { preparedDate, crewGroups };
+  }
+
+  async function extractRosterWithAI(photoItems, onProgress) {
+    const { ai, aiMod, responseSchema } = await loadFirebaseAI();
+    const batches = buildOverlappingBatches(photoItems);
+    const batchResults = [];
+    let usedModel = "";
+
+    for (let i = 0; i < batches.length; i++) {
+      const b = batches[i];
+      if (onProgress) {
+        onProgress(i + 1, batches.length, b.start + 1, b.end);
+      }
+
+      const parts = [promptText.textContent || ""];
+      for (const item of b.items) {
+        parts.push(await compressPhotoToGenerativePart(item.file));
+      }
+
+      let batchText = "";
+      let lastErr = null;
+      for (const modelName of AI_MODELS) {
+        try {
+          const model = aiMod.getGenerativeModel(ai, {
+            model: modelName,
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json",
+              responseSchema
+            }
+          });
+          const result = await model.generateContent(parts);
+          const text = result.response.text();
+          if (!text || !text.trim()) throw new Error("AI returned an empty response.");
+          batchText = extractJsonText(text);
+          usedModel = modelName;
+          break;
+        } catch (err) {
+          lastErr = err;
+          const msg = String(err && err.message ? err.message : err || "");
+          if (/403|referrer|permission|unauthorized|api key/i.test(msg)) {
+            throw err;
+          }
+        }
+      }
+
+      if (!batchText) {
+        throw lastErr || new Error(`AI extraction failed on batch ${i + 1}/${batches.length}.`);
+      }
+
+      batchResults.push(JSON.parse(batchText));
+
+      if (i < batches.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, AI_BATCH_PAUSE_MS));
+      }
+    }
+
+    const mergedParsed = combineBatchResults(batchResults);
+    return { parsed: mergedParsed, modelName: usedModel, batchCount: batches.length };
   }
 
   async function applyParsedRosterObject(parsed, sourceLabel) {
@@ -1513,20 +1588,28 @@ Rules:
       else aiScanPreviewBtn.textContent = "Scanning...";
       showMsg("info", `Reading ${count} photo${count > 1 ? "s" : ""} with Gemini AI... (usually 3–8 seconds)`);
 
-      const { text, modelName } = await extractRosterWithAI(selectedPhotos);
-      const parsed = JSON.parse(text);
+      const { parsed, modelName, batchCount } = await extractRosterWithAI(
+        selectedPhotos,
+        (batchIdx, totalBatches, pStart, pEnd) => {
+          const batchTag = totalBatches > 1 ? `Batch ${batchIdx}/${totalBatches} (pages ${pStart}–${pEnd})` : `${count} photo${count > 1 ? "s" : ""}`;
+          if (autoApply) aiScanApplyBtn.textContent = totalBatches > 1 ? `Scanning ${batchIdx}/${totalBatches}...` : "Scanning...";
+          else aiScanPreviewBtn.textContent = totalBatches > 1 ? `${batchIdx}/${totalBatches}...` : "Scanning...";
+          showMsg("info", `Reading ${batchTag} with Gemini AI...`);
+        }
+      );
       const { incomingGroups } = parseIncomingCrews(parsed);
 
       if (autoApply) {
         showMsg("info", "Saving extracted crews to shared roster...");
-        await applyParsedRosterObject(parsed, modelName);
+        const label = batchCount > 1 ? `${modelName}, ${batchCount} batches` : modelName;
+        await applyParsedRosterObject(parsed, label);
         clearSelectedPhotos();
         jsonInput.value = "";
       } else {
         jsonInput.value = JSON.stringify(parsed);
         manualDetails.open = true;
         const crewList = incomingGroups.map(g => `${g.crew} (${g.members.length})`).join(", ");
-        showMsg("ok", `Preview ready (${modelName}): ${crewList}. Review below and tap "Apply Crew Update".`);
+        showMsg("ok", `Preview ready (${modelName}${batchCount > 1 ? `, ${batchCount} batches` : ""}): ${crewList}. Review below and tap "Apply Crew Update".`);
       }
     } catch (err) {
       const rawMsg = String(err && err.message ? err.message : err || "AI scan failed.");
