@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
 <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-<title>Daily Crew Roster v7.2</title>
+<title>Daily Crew Roster v7.3</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -571,7 +571,7 @@
 
 <div class="gate-screen" id="gateScreen">
   <form class="gate-card" id="gateForm">
-    <h2>Roster Access <span class="ver-tag">v7.2</span></h2>
+    <h2>Roster Access <span class="ver-tag">v7.3</span></h2>
     <p>Enter password to view daily crew assignments.</p>
     <input type="password" class="gate-input" id="gatePasswordInput" placeholder="Password" autocomplete="current-password" required />
     <button type="submit" class="gate-btn">Unlock</button>
@@ -582,7 +582,7 @@
 <div class="app-shell hidden" id="appShell">
   <header>
     <div class="brand">
-      <h1>Daily Crew Roster <span class="ver-tag">v7.2</span></h1>
+      <h1>Daily Crew Roster <span class="ver-tag">v7.3</span></h1>
       <div class="meta" id="rosterMeta">Empty • Resets at 02:00</div>
     </div>
     <button type="button" class="btn-ghost" id="lockBtn">Lock</button>
@@ -617,7 +617,7 @@
   <div class="modal-backdrop" id="updateModal">
     <div class="modal-card">
       <div class="modal-top">
-        <h2>Roster Update <span class="ver-tag">v7.2</span></h2>
+        <h2>Roster Update <span class="ver-tag">v7.3</span></h2>
         <button class="btn-ghost" id="closeModalBtn">Close</button>
       </div>
 
@@ -679,14 +679,14 @@ Rules:
         </div>
       </details>
 
-      <div class="build-note">Version v7.2 • App Check + Auto-Batch AI OCR • Anonymous Auth Mode</div>
+      <div class="build-note">Version v7.3 • App Check + Auto-Batch AI OCR • Anonymous Auth Mode</div>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  const APP_VERSION = "v7.2";
+  const APP_VERSION = "v7.3";
   const ACCESS_PASSWORD = "acroster";
   const AUTH_SESSION_KEY = "daily_crew_roster_unlocked_v1";
   const ID_TOKEN_KEY = "daily_crew_roster_anon_token_v1";
@@ -709,11 +709,11 @@ Rules:
   };
   const FIREBASE_SDK_VERSION = "13.5.1";
   const RECAPTCHA_ENTERPRISE_SITE_KEY = "6Ldf3kguAAAAACQ0s01DeatWJQXlbJEqrwxgjjnD";
-  const AI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+  const AI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"];
   const MAX_PHOTOS_PER_SCAN = 30;
   const AI_BATCH_SIZE = 5;
   const AI_BATCH_OVERLAP = 1;
-  const AI_BATCH_PAUSE_MS = 1200;
+  const AI_BATCH_PAUSE_MS = 3500;
 
   const RESET_HOUR = 2;
   const HOLD_RESET_MS = 1200;
@@ -1516,7 +1516,7 @@ Rules:
       }
 
       let batchText = "";
-      let lastErr = null;
+      const modelErrors = [];
       for (const modelName of AI_MODELS) {
         try {
           const model = aiMod.getGenerativeModel(ai, {
@@ -1534,8 +1534,8 @@ Rules:
           usedModel = modelName;
           break;
         } catch (err) {
-          lastErr = err;
           const msg = String(err && err.message ? err.message : err || "");
+          modelErrors.push(`${modelName}: ${msg}`);
           if (/401|403|app check|referrer|permission|unauthorized|api key/i.test(msg)) {
             throw err;
           }
@@ -1543,7 +1543,7 @@ Rules:
       }
 
       if (!batchText) {
-        throw lastErr || new Error(`AI extraction failed on batch ${i + 1}/${batches.length}.`);
+        throw new Error(modelErrors.join(" | ") || `AI extraction failed on batch ${i + 1}/${batches.length}.`);
       }
 
       batchResults.push(JSON.parse(batchText));
@@ -1624,9 +1624,9 @@ Rules:
       const rawMsg = String(err && err.message ? err.message : err || "AI scan failed.");
       let friendly = rawMsg;
       if (/referrer|403|API_KEY_HTTP_REFERRER_BLOCKED/i.test(rawMsg)) {
-        friendly = "AI OCR is restricted to https://harujk.github.io/roster/ only. Please open the official link to scan photos.";
+        friendly = `AI OCR is restricted to https://harujk.github.io/roster/ only. (${rawMsg})`;
       } else if (/429|quota|resource_exhausted/i.test(rawMsg)) {
-        friendly = "AI free-tier rate limit reached. Wait 1 minute and try again, or use Manual Mode below.";
+        friendly = `AI quota/rate-limit error — Details: ${rawMsg}`;
       }
       showMsg("err", friendly);
     } finally {
