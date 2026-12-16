@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
 <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-<title>Daily Crew Roster v7.4</title>
+<title>Daily Crew Roster v7.5</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -520,33 +520,22 @@
   }
 
   .ai-actions {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 8px;
     margin-top: 10px;
   }
 
   .btn-ai-scan {
+    width: 100%;
     background: var(--accent-btn);
     color: #fff;
     border: 1px solid var(--accent);
-    padding: 12px;
-    font-size: 13px;
+    padding: 13px 12px;
+    font-size: 14px;
     font-weight: 700;
   }
 
-  .btn-ai-scan:disabled,
-  .btn-ai-preview:disabled {
+  .btn-ai-scan:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  .btn-ai-preview {
-    background: var(--surface-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    padding: 12px 10px;
-    font-size: 12px;
   }
 
   .manual-details {
@@ -571,7 +560,7 @@
 
 <div class="gate-screen" id="gateScreen">
   <form class="gate-card" id="gateForm">
-    <h2>Roster Access <span class="ver-tag">v7.4</span></h2>
+    <h2>Roster Access <span class="ver-tag">v7.5</span></h2>
     <p>Enter password to view daily crew assignments.</p>
     <input type="password" class="gate-input" id="gatePasswordInput" placeholder="Password" autocomplete="current-password" required />
     <button type="submit" class="gate-btn">Unlock</button>
@@ -582,7 +571,7 @@
 <div class="app-shell hidden" id="appShell">
   <header>
     <div class="brand">
-      <h1>Daily Crew Roster <span class="ver-tag">v7.4</span></h1>
+      <h1>Daily Crew Roster <span class="ver-tag">v7.5</span></h1>
       <div class="meta" id="rosterMeta">Empty • Resets at 02:00</div>
     </div>
     <button type="button" class="btn-ghost" id="lockBtn">Lock</button>
@@ -617,7 +606,7 @@
   <div class="modal-backdrop" id="updateModal">
     <div class="modal-card">
       <div class="modal-top">
-        <h2>Roster Update <span class="ver-tag">v7.4</span></h2>
+        <h2>Roster Update <span class="ver-tag">v7.5</span></h2>
         <button class="btn-ghost" id="closeModalBtn">Close</button>
       </div>
 
@@ -639,7 +628,6 @@
 
         <div class="ai-actions">
           <button type="button" class="btn-ai-scan" id="aiScanApplyBtn" disabled>Scan &amp; Apply</button>
-          <button type="button" class="btn-ai-preview" id="aiScanPreviewBtn" disabled>Preview JSON</button>
         </div>
 
         <div class="msg-box" id="msgBox"></div>
@@ -679,14 +667,14 @@ Rules:
         </div>
       </details>
 
-      <div class="build-note">Version v7.4 • App Check + Auto-Batch AI OCR • Anonymous Auth Mode</div>
+      <div class="build-note">Version v7.5 • App Check + Auto-Batch AI OCR • Anonymous Auth Mode</div>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  const APP_VERSION = "v7.4";
+  const APP_VERSION = "v7.5";
   const ACCESS_PASSWORD = "acroster";
   const AUTH_SESSION_KEY = "daily_crew_roster_unlocked_v1";
   const ID_TOKEN_KEY = "daily_crew_roster_anon_token_v1";
@@ -755,7 +743,6 @@ Rules:
   const photoInput = document.getElementById("photoInput");
   const photoThumbs = document.getElementById("photoThumbs");
   const aiScanApplyBtn = document.getElementById("aiScanApplyBtn");
-  const aiScanPreviewBtn = document.getElementById("aiScanPreviewBtn");
   const manualDetails = document.getElementById("manualDetails");
 
   let selectedPhotos = [];
@@ -1307,7 +1294,6 @@ Rules:
 
     const hasPhotos = selectedPhotos.length > 0;
     aiScanApplyBtn.disabled = !hasPhotos || aiBusy;
-    aiScanPreviewBtn.disabled = !hasPhotos || aiBusy;
     photoDropSub.textContent = hasPhotos
       ? `${selectedPhotos.length} photo${selectedPhotos.length > 1 ? "s" : ""} ready — tap to add more (max ${MAX_PHOTOS_PER_SCAN})`
       : "Up to 30 pages at once (auto-batched, high-clarity OCR)";
@@ -1583,43 +1569,31 @@ Rules:
     );
   }
 
-  async function runPhotoScan(autoApply) {
+  async function runPhotoScan() {
     if (aiBusy || selectedPhotos.length === 0) return;
     aiBusy = true;
     aiScanApplyBtn.disabled = true;
-    aiScanPreviewBtn.disabled = true;
     const origApplyLabel = aiScanApplyBtn.textContent;
-    const origPreviewLabel = aiScanPreviewBtn.textContent;
 
     try {
       const count = selectedPhotos.length;
-      if (autoApply) aiScanApplyBtn.textContent = "Scanning...";
-      else aiScanPreviewBtn.textContent = "Scanning...";
+      aiScanApplyBtn.textContent = "Scanning...";
       showMsg("info", `Reading ${count} photo${count > 1 ? "s" : ""} with Gemini AI... (usually 3–8 seconds)`);
 
       const { parsed, modelName, batchCount } = await extractRosterWithAI(
         selectedPhotos,
         (batchIdx, totalBatches, pStart, pEnd) => {
           const batchTag = totalBatches > 1 ? `Batch ${batchIdx}/${totalBatches} (pages ${pStart}–${pEnd})` : `${count} photo${count > 1 ? "s" : ""}`;
-          if (autoApply) aiScanApplyBtn.textContent = totalBatches > 1 ? `Scanning ${batchIdx}/${totalBatches}...` : "Scanning...";
-          else aiScanPreviewBtn.textContent = totalBatches > 1 ? `${batchIdx}/${totalBatches}...` : "Scanning...";
+          aiScanApplyBtn.textContent = totalBatches > 1 ? `Scanning ${batchIdx}/${totalBatches}...` : "Scanning...";
           showMsg("info", `Reading ${batchTag} with Gemini AI...`);
         }
       );
-      const { incomingGroups } = parseIncomingCrews(parsed);
 
-      if (autoApply) {
-        showMsg("info", "Saving extracted crews to shared roster...");
-        const label = batchCount > 1 ? `${modelName}, ${batchCount} batches` : modelName;
-        await applyParsedRosterObject(parsed, label);
-        clearSelectedPhotos();
-        jsonInput.value = "";
-      } else {
-        jsonInput.value = JSON.stringify(parsed);
-        manualDetails.open = true;
-        const crewList = incomingGroups.map(g => `${g.crew} (${g.members.length})`).join(", ");
-        showMsg("ok", `Preview ready (${modelName}${batchCount > 1 ? `, ${batchCount} batches` : ""}): ${crewList}. Review below and tap "Apply Crew Update".`);
-      }
+      showMsg("info", "Saving extracted crews to shared roster...");
+      const label = batchCount > 1 ? `${modelName}, ${batchCount} batches` : modelName;
+      await applyParsedRosterObject(parsed, label);
+      clearSelectedPhotos();
+      jsonInput.value = "";
     } catch (err) {
       const rawMsg = String(err && err.message ? err.message : err || "AI scan failed.");
       let friendly = rawMsg;
@@ -1632,13 +1606,11 @@ Rules:
     } finally {
       aiBusy = false;
       aiScanApplyBtn.textContent = origApplyLabel;
-      aiScanPreviewBtn.textContent = origPreviewLabel;
       renderPhotoThumbs();
     }
   }
 
-  aiScanApplyBtn.addEventListener("click", () => runPhotoScan(true));
-  aiScanPreviewBtn.addEventListener("click", () => runPhotoScan(false));
+  aiScanApplyBtn.addEventListener("click", runPhotoScan);
 
   openUpdateBtn.addEventListener("click", () => {
     jsonInput.value = "";
