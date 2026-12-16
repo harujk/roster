@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
 <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
-<title>Daily Crew Roster v7.1</title>
+<title>Daily Crew Roster v7.2</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -571,7 +571,7 @@
 
 <div class="gate-screen" id="gateScreen">
   <form class="gate-card" id="gateForm">
-    <h2>Roster Access <span class="ver-tag">v7.1</span></h2>
+    <h2>Roster Access <span class="ver-tag">v7.2</span></h2>
     <p>Enter password to view daily crew assignments.</p>
     <input type="password" class="gate-input" id="gatePasswordInput" placeholder="Password" autocomplete="current-password" required />
     <button type="submit" class="gate-btn">Unlock</button>
@@ -582,7 +582,7 @@
 <div class="app-shell hidden" id="appShell">
   <header>
     <div class="brand">
-      <h1>Daily Crew Roster <span class="ver-tag">v7.1</span></h1>
+      <h1>Daily Crew Roster <span class="ver-tag">v7.2</span></h1>
       <div class="meta" id="rosterMeta">Empty • Resets at 02:00</div>
     </div>
     <button type="button" class="btn-ghost" id="lockBtn">Lock</button>
@@ -617,7 +617,7 @@
   <div class="modal-backdrop" id="updateModal">
     <div class="modal-card">
       <div class="modal-top">
-        <h2>Roster Update <span class="ver-tag">v7.1</span></h2>
+        <h2>Roster Update <span class="ver-tag">v7.2</span></h2>
         <button class="btn-ghost" id="closeModalBtn">Close</button>
       </div>
 
@@ -679,14 +679,14 @@ Rules:
         </div>
       </details>
 
-      <div class="build-note">Version v7.1 • Auto-Batch AI OCR • Anonymous Auth Mode</div>
+      <div class="build-note">Version v7.2 • App Check + Auto-Batch AI OCR • Anonymous Auth Mode</div>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  const APP_VERSION = "v7.1";
+  const APP_VERSION = "v7.2";
   const ACCESS_PASSWORD = "acroster";
   const AUTH_SESSION_KEY = "daily_crew_roster_unlocked_v1";
   const ID_TOKEN_KEY = "daily_crew_roster_anon_token_v1";
@@ -708,6 +708,7 @@ Rules:
     measurementId: "G-681BXTN95E"
   };
   const FIREBASE_SDK_VERSION = "13.5.1";
+  const RECAPTCHA_ENTERPRISE_SITE_KEY = "6Ldf3kguAAAAACQ0s01DeatWJQXlbJEqrwxgjjnD";
   const AI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
   const MAX_PHOTOS_PER_SCAN = 30;
   const AI_BATCH_SIZE = 5;
@@ -1408,9 +1409,17 @@ Rules:
   async function loadFirebaseAI() {
     if (cachedAiModules) return cachedAiModules;
     const appMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`);
+    const appCheckMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app-check.js`);
     const aiMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-ai.js`);
     const existing = appMod.getApps ? appMod.getApps() : [];
     const fbApp = existing.length > 0 ? existing[0] : appMod.initializeApp(FIREBASE_CONFIG);
+
+    // Initialize App Check (reCAPTCHA Enterprise) before calling Firebase AI Logic
+    appCheckMod.initializeAppCheck(fbApp, {
+      provider: new appCheckMod.ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
+      isTokenAutoRefreshEnabled: true
+    });
+
     const ai = aiMod.getAI(fbApp, { backend: new aiMod.GoogleAIBackend() });
 
     const Schema = aiMod.Schema;
@@ -1527,7 +1536,7 @@ Rules:
         } catch (err) {
           lastErr = err;
           const msg = String(err && err.message ? err.message : err || "");
-          if (/403|referrer|permission|unauthorized|api key/i.test(msg)) {
+          if (/401|403|app check|referrer|permission|unauthorized|api key/i.test(msg)) {
             throw err;
           }
         }
