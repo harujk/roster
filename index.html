@@ -3,8 +3,9 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<meta name="robots" content="noindex, nofollow, noarchive" />
-<title>Daily Crew Roster v6.5</title>
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
+<meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
+<title>Daily Crew Roster v7.0</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -420,14 +421,157 @@
 
   .msg-box.err { display: block; background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger-text); }
   .msg-box.ok { display: block; background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); }
+  .msg-box.info { display: block; background: rgba(56, 189, 248, 0.14); border: 1px solid var(--accent); color: #bae6fd; }
   .build-note { margin-top: 10px; font-size: 10px; color: #64748b; text-align: right; }
+
+  .photo-drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1.5px dashed var(--accent);
+    border-radius: 10px;
+    background: rgba(2, 132, 199, 0.08);
+    padding: 16px 12px;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .photo-drop:hover,
+  .photo-drop.dragover {
+    background: rgba(2, 132, 199, 0.18);
+    border-color: #7dd3fc;
+  }
+
+  .photo-drop-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .photo-drop-sub {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .photo-input-hidden {
+    display: none;
+  }
+
+  .photo-thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .photo-thumbs:empty {
+    display: none;
+  }
+
+  .photo-thumb {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    aspect-ratio: 3 / 4;
+    background: var(--bg);
+  }
+
+  .photo-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .photo-thumb-idx {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    background: rgba(15, 23, 42, 0.85);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .photo-thumb-del {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(239, 68, 68, 0.9);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .ai-actions {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .btn-ai-scan {
+    background: var(--accent-btn);
+    color: #fff;
+    border: 1px solid var(--accent);
+    padding: 12px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .btn-ai-scan:disabled,
+  .btn-ai-preview:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-ai-preview {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 12px 10px;
+    font-size: 12px;
+  }
+
+  .manual-details {
+    margin-top: 4px;
+  }
+
+  .manual-details summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 8px 4px;
+    user-select: none;
+  }
+
+  .manual-details summary:hover {
+    color: var(--text);
+  }
 </style>
 </head>
 <body class="locked">
 
 <div class="gate-screen" id="gateScreen">
   <form class="gate-card" id="gateForm">
-    <h2>Roster Access <span class="ver-tag">v6.5</span></h2>
+    <h2>Roster Access <span class="ver-tag">v7.0</span></h2>
     <p>Enter password to view daily crew assignments.</p>
     <input type="password" class="gate-input" id="gatePasswordInput" placeholder="Password" autocomplete="current-password" required />
     <button type="submit" class="gate-btn">Unlock</button>
@@ -438,7 +582,7 @@
 <div class="app-shell hidden" id="appShell">
   <header>
     <div class="brand">
-      <h1>Daily Crew Roster <span class="ver-tag">v6.5</span></h1>
+      <h1>Daily Crew Roster <span class="ver-tag">v7.0</span></h1>
       <div class="meta" id="rosterMeta">Empty • Resets at 02:00</div>
     </div>
     <button type="button" class="btn-ghost" id="lockBtn">Lock</button>
@@ -473,17 +617,40 @@
   <div class="modal-backdrop" id="updateModal">
     <div class="modal-card">
       <div class="modal-top">
-        <h2>Roster Update <span class="ver-tag">v6.5</span></h2>
+        <h2>Roster Update <span class="ver-tag">v7.0</span></h2>
         <button class="btn-ghost" id="closeModalBtn">Close</button>
       </div>
 
       <div class="section-box">
-        <h3>1. Copy AI Prompt</h3>
+        <h3>AI Photo Auto-Read (Recommended)</h3>
         <ol class="steps">
-          <li>Copy the prompt below and upload today's roster photos into Gemini or another AI.</li>
+          <li>Select or take photos of today's posted roster in page order.</li>
+          <li>Tap <strong>Scan &amp; Apply</strong> — AI reads the photos and updates the shared roster automatically.</li>
           <li>Updates within 10 min append to matching crews; updates after 10 min replace those crews. Full reset at 02:00 AM.</li>
         </ol>
-        <div class="prompt-box" id="promptText">Extract structured crew roster data from the uploaded roster photos and output ONLY a valid, minified single-line JSON object inside a ```json code block. Do not include any explanations, markdown prose, or extra line breaks.
+
+        <label class="photo-drop" id="photoDropZone" for="photoInput">
+          <div class="photo-drop-title">Tap to Select / Take Roster Photos</div>
+          <div class="photo-drop-sub" id="photoDropSub">Supports multiple pages at once (auto-compressed)</div>
+        </label>
+        <input type="file" id="photoInput" class="photo-input-hidden" accept="image/*" multiple />
+
+        <div class="photo-thumbs" id="photoThumbs"></div>
+
+        <div class="ai-actions">
+          <button type="button" class="btn-ai-scan" id="aiScanApplyBtn" disabled>Scan &amp; Apply</button>
+          <button type="button" class="btn-ai-preview" id="aiScanPreviewBtn" disabled>Preview JSON</button>
+        </div>
+
+        <div class="msg-box" id="msgBox"></div>
+      </div>
+
+      <details class="manual-details" id="manualDetails">
+        <summary>Manual Mode (Copy AI Prompt / Paste JSON)</summary>
+
+        <div class="section-box" style="margin-top: 8px;">
+          <h3>1. Copy AI Prompt</h3>
+          <div class="prompt-box" id="promptText">Extract structured crew roster data from the uploaded roster photos and output ONLY a valid, minified single-line JSON object inside a ```json code block. Do not include any explanations, markdown prose, or extra line breaks.
 
 Target JSON format:
 {"preparedDate":"MM/DD/YYYY","crewGroups":[{"crew":"CREW_NAME","members":[{"time":"HH:MM-HH:MM","empId":"000000","name":"LAST, FIRST","isLead":false}]}]}
@@ -498,29 +665,28 @@ Rules:
 7. Ignore Other Columns: Ignore `SEQ`, `P TRADE?`, `STATUS`, `QUALIFICATIONS`, `REMARKS`, and any handwritten notes.
 8. Multi-Page Continuity (Same Turn): Photos in a single message are in sequential page order and may be cropped at the top or bottom. Stitch any crew group (such as `CLEAN_CR23`, `CLEAN_CR41`, `DETAILING`, `SECURITY`, or `TRUCK`) split across consecutive pages into one unified crew object.
 9. Multi-Batch Uploads (Across Turns): If you upload additional photos in follow-up messages due to upload limits, extract and output ONLY the newly uploaded photos in that turn as a standalone valid JSON object. Do NOT merge or re-output data from previous turns.</div>
-        <button type="button" class="btn-copy" id="copyPromptBtn">Copy AI Prompt</button>
-      </div>
-
-      <div class="section-box">
-        <h3>2. Paste Roster JSON Text</h3>
-        <textarea id="jsonInput" placeholder="Paste roster JSON here..."></textarea>
-
-        <div class="btn-row">
-          <button type="button" class="btn-apply" id="applyBtn">Apply Crew Update</button>
-          <button type="button" class="btn-clear" id="clearTextBtn">Clear Box</button>
+          <button type="button" class="btn-copy" id="copyPromptBtn">Copy AI Prompt</button>
         </div>
 
-        <div class="msg-box" id="msgBox"></div>
-      </div>
+        <div class="section-box">
+          <h3>2. Paste Roster JSON Text</h3>
+          <textarea id="jsonInput" placeholder="Paste roster JSON here..."></textarea>
 
-      <div class="build-note">Version v6.5 • Anonymous Auth Mode</div>
+          <div class="btn-row">
+            <button type="button" class="btn-apply" id="applyBtn">Apply Crew Update</button>
+            <button type="button" class="btn-clear" id="clearTextBtn">Clear Box</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="build-note">Version v7.0 • AI Photo OCR • Anonymous Auth Mode</div>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  const APP_VERSION = "v6.5";
+  const APP_VERSION = "v7.0";
   const ACCESS_PASSWORD = "acroster";
   const AUTH_SESSION_KEY = "daily_crew_roster_unlocked_v1";
   const ID_TOKEN_KEY = "daily_crew_roster_anon_token_v1";
@@ -531,6 +697,19 @@ Rules:
   const CACHE_KEY = "daily_crew_roster_v1_cache";
 
   const FIREBASE_API_KEY = "AIzaSyALdaHlNOnVNNVJ44-lpBSV8cX-rL54yJU";
+  const FIREBASE_CONFIG = {
+    apiKey: FIREBASE_API_KEY,
+    authDomain: "roster-6e7bd.firebaseapp.com",
+    databaseURL: FIREBASE_DB_URL,
+    projectId: "roster-6e7bd",
+    storageBucket: "roster-6e7bd.firebasestorage.app",
+    messagingSenderId: "990579736074",
+    appId: "1:990579736074:web:638719a6ab4923a8d769f3",
+    measurementId: "G-681BXTN95E"
+  };
+  const FIREBASE_SDK_VERSION = "13.5.1";
+  const AI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+  const MAX_PHOTOS_PER_SCAN = 8;
 
   const RESET_HOUR = 2;
   const HOLD_RESET_MS = 1200;
@@ -567,6 +746,17 @@ Rules:
   const applyBtn = document.getElementById("applyBtn");
   const clearTextBtn = document.getElementById("clearTextBtn");
   const msgBox = document.getElementById("msgBox");
+  const photoDropZone = document.getElementById("photoDropZone");
+  const photoDropSub = document.getElementById("photoDropSub");
+  const photoInput = document.getElementById("photoInput");
+  const photoThumbs = document.getElementById("photoThumbs");
+  const aiScanApplyBtn = document.getElementById("aiScanApplyBtn");
+  const aiScanPreviewBtn = document.getElementById("aiScanPreviewBtn");
+  const manualDetails = document.getElementById("manualDetails");
+
+  let selectedPhotos = [];
+  let aiBusy = false;
+  let cachedAiModules = null;
 
   async function signInAnonymously() {
     if (!FIREBASE_API_KEY) {
@@ -1070,9 +1260,299 @@ Rules:
     }, 1800);
   }
 
+  function clearSelectedPhotos() {
+    for (const item of selectedPhotos) {
+      try { URL.revokeObjectURL(item.previewUrl); } catch (_) {}
+    }
+    selectedPhotos = [];
+    photoInput.value = "";
+    renderPhotoThumbs();
+  }
+
+  function renderPhotoThumbs() {
+    photoThumbs.innerHTML = "";
+    selectedPhotos.forEach((item, idx) => {
+      const card = document.createElement("div");
+      card.className = "photo-thumb";
+
+      const img = document.createElement("img");
+      img.src = item.previewUrl;
+      img.alt = `Roster photo ${idx + 1}`;
+
+      const badge = document.createElement("span");
+      badge.className = "photo-thumb-idx";
+      badge.textContent = String(idx + 1);
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "photo-thumb-del";
+      del.textContent = "×";
+      del.setAttribute("aria-label", `Remove photo ${idx + 1}`);
+      del.addEventListener("click", () => {
+        if (aiBusy) return;
+        try { URL.revokeObjectURL(item.previewUrl); } catch (_) {}
+        selectedPhotos.splice(idx, 1);
+        renderPhotoThumbs();
+      });
+
+      card.appendChild(img);
+      card.appendChild(badge);
+      card.appendChild(del);
+      photoThumbs.appendChild(card);
+    });
+
+    const hasPhotos = selectedPhotos.length > 0;
+    aiScanApplyBtn.disabled = !hasPhotos || aiBusy;
+    aiScanPreviewBtn.disabled = !hasPhotos || aiBusy;
+    photoDropSub.textContent = hasPhotos
+      ? `${selectedPhotos.length} photo${selectedPhotos.length > 1 ? "s" : ""} ready — tap to add more (max ${MAX_PHOTOS_PER_SCAN})`
+      : "Supports multiple pages at once (auto-compressed)";
+  }
+
+  function addPhotoFiles(fileList) {
+    if (!fileList || fileList.length === 0) return;
+    const incoming = Array.from(fileList).filter(f => f && f.type && f.type.startsWith("image/"));
+    if (incoming.length === 0) {
+      showMsg("err", "Please select image files (JPG, PNG, HEIC, etc.).");
+      return;
+    }
+    for (const file of incoming) {
+      if (selectedPhotos.length >= MAX_PHOTOS_PER_SCAN) {
+        showMsg("info", `Maximum ${MAX_PHOTOS_PER_SCAN} photos per scan. Upload remaining pages in a second scan within 10 minutes (auto-appends).`);
+        break;
+      }
+      selectedPhotos.push({
+        file,
+        previewUrl: URL.createObjectURL(file)
+      });
+    }
+    photoInput.value = "";
+    renderPhotoThumbs();
+  }
+
+  photoInput.addEventListener("change", () => addPhotoFiles(photoInput.files));
+  photoDropZone.addEventListener("dragover", e => {
+    e.preventDefault();
+    photoDropZone.classList.add("dragover");
+  });
+  photoDropZone.addEventListener("dragleave", () => photoDropZone.classList.remove("dragover"));
+  photoDropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    photoDropZone.classList.remove("dragover");
+    if (!aiBusy && e.dataTransfer && e.dataTransfer.files) {
+      addPhotoFiles(e.dataTransfer.files);
+    }
+  });
+
+  function fileToFallbackBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const comma = res.indexOf(",");
+        resolve({
+          data: comma >= 0 ? res.slice(comma + 1) : res,
+          mimeType: file.type || "image/jpeg"
+        });
+      };
+      reader.onerror = () => reject(new Error("Failed to read photo file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function compressPhotoToGenerativePart(file) {
+    const MAX_DIM = 2048;
+    const QUALITY = 0.85;
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("Image decode failed"));
+          el.src = bitmapUrl;
+        });
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (!w || !h) throw new Error("Empty image dimensions");
+        const scale = Math.min(1, MAX_DIM / Math.max(w, h));
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", QUALITY);
+        return {
+          inlineData: {
+            data: dataUrl.split(",")[1],
+            mimeType: "image/jpeg"
+          }
+        };
+      } finally {
+        URL.revokeObjectURL(bitmapUrl);
+      }
+    } catch (_) {
+      const fallback = await fileToFallbackBase64(file);
+      return { inlineData: fallback };
+    }
+  }
+
+  async function loadFirebaseAI() {
+    if (cachedAiModules) return cachedAiModules;
+    const appMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`);
+    const aiMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-ai.js`);
+    const existing = appMod.getApps ? appMod.getApps() : [];
+    const fbApp = existing.length > 0 ? existing[0] : appMod.initializeApp(FIREBASE_CONFIG);
+    const ai = aiMod.getAI(fbApp, { backend: new aiMod.GoogleAIBackend() });
+
+    const Schema = aiMod.Schema;
+    const responseSchema = Schema.object({
+      properties: {
+        preparedDate: Schema.string({
+          description: "Prepared date from header/footer in MM/DD/YYYY format, or empty string if not visible"
+        }),
+        crewGroups: Schema.array({
+          items: Schema.object({
+            properties: {
+              crew: Schema.string({
+                description: "Normalized base crew name in uppercase (e.g., CLEAN_CR24, RLF, TRUCK, SECURITY, DETAILING)"
+              }),
+              members: Schema.array({
+                items: Schema.object({
+                  properties: {
+                    time: Schema.string({ description: "24-hour shift range e.g. 05:30-13:30" }),
+                    empId: Schema.string({ description: "Employee number preserving leading zeros e.g. 014949" }),
+                    name: Schema.string({ description: "Employee name in uppercase LAST, FIRST format" }),
+                    isLead: Schema.boolean({ description: "true ONLY if row is from an @LCSCA lead section, otherwise false" })
+                  }
+                })
+              })
+            }
+          })
+        })
+      }
+    });
+
+    cachedAiModules = { ai, aiMod, responseSchema };
+    return cachedAiModules;
+  }
+
+  async function extractRosterWithAI(photoItems) {
+    const { ai, aiMod, responseSchema } = await loadFirebaseAI();
+    const parts = [promptText.textContent || ""];
+    for (const item of photoItems) {
+      parts.push(await compressPhotoToGenerativePart(item.file));
+    }
+
+    let lastErr = null;
+    for (const modelName of AI_MODELS) {
+      try {
+        const model = aiMod.getGenerativeModel(ai, {
+          model: modelName,
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: "application/json",
+            responseSchema
+          }
+        });
+        const result = await model.generateContent(parts);
+        const text = result.response.text();
+        if (!text || !text.trim()) throw new Error("AI returned an empty response.");
+        return { text: extractJsonText(text), modelName };
+      } catch (err) {
+        lastErr = err;
+        const msg = String(err && err.message ? err.message : err || "");
+        if (/403|referrer|permission|unauthorized|api key/i.test(msg)) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr || new Error("AI extraction failed.");
+  }
+
+  async function applyParsedRosterObject(parsed, sourceLabel) {
+    const { preparedDate, incomingGroups } = parseIncomingCrews(parsed);
+
+    const nowTs = Date.now();
+    const latest = await syncLatestRoster();
+    const { mode, roster: merged } = mergeWithExistingRoster(
+      latest.roster,
+      latest.updatedAtTs,
+      nowTs,
+      preparedDate,
+      incomingGroups
+    );
+
+    await writeSharedRoster(merged, nowTs);
+    state.roster = merged;
+    state.updatedAtTs = nowTs;
+    renderRoster();
+
+    const updatedCrewNames = incomingGroups.map(g => g.crew).join(", ");
+    const totalImportedMembers = incomingGroups.reduce((sum, g) => sum + g.members.length, 0);
+    showMsg(
+      "ok",
+      `[${APP_VERSION}${sourceLabel ? " • " + sourceLabel : ""}] Updated [${updatedCrewNames}] (${totalImportedMembers} rows, ${mode}) at ${merged.updatedAt}. Active crews: ${merged.crewGroups.length}.`
+    );
+  }
+
+  async function runPhotoScan(autoApply) {
+    if (aiBusy || selectedPhotos.length === 0) return;
+    aiBusy = true;
+    aiScanApplyBtn.disabled = true;
+    aiScanPreviewBtn.disabled = true;
+    const origApplyLabel = aiScanApplyBtn.textContent;
+    const origPreviewLabel = aiScanPreviewBtn.textContent;
+
+    try {
+      const count = selectedPhotos.length;
+      if (autoApply) aiScanApplyBtn.textContent = "Scanning...";
+      else aiScanPreviewBtn.textContent = "Scanning...";
+      showMsg("info", `Reading ${count} photo${count > 1 ? "s" : ""} with Gemini AI... (usually 3–8 seconds)`);
+
+      const { text, modelName } = await extractRosterWithAI(selectedPhotos);
+      const parsed = JSON.parse(text);
+      const { incomingGroups } = parseIncomingCrews(parsed);
+
+      if (autoApply) {
+        showMsg("info", "Saving extracted crews to shared roster...");
+        await applyParsedRosterObject(parsed, modelName);
+        clearSelectedPhotos();
+        jsonInput.value = "";
+      } else {
+        jsonInput.value = JSON.stringify(parsed);
+        manualDetails.open = true;
+        const crewList = incomingGroups.map(g => `${g.crew} (${g.members.length})`).join(", ");
+        showMsg("ok", `Preview ready (${modelName}): ${crewList}. Review below and tap "Apply Crew Update".`);
+      }
+    } catch (err) {
+      const rawMsg = String(err && err.message ? err.message : err || "AI scan failed.");
+      let friendly = rawMsg;
+      if (/referrer|403|API_KEY_HTTP_REFERRER_BLOCKED/i.test(rawMsg)) {
+        friendly = "AI OCR is restricted to https://harujk.github.io/roster/ only. Please open the official link to scan photos.";
+      } else if (/429|quota|resource_exhausted/i.test(rawMsg)) {
+        friendly = "AI free-tier rate limit reached. Wait 1 minute and try again, or use Manual Mode below.";
+      }
+      showMsg("err", friendly);
+    } finally {
+      aiBusy = false;
+      aiScanApplyBtn.textContent = origApplyLabel;
+      aiScanPreviewBtn.textContent = origPreviewLabel;
+      renderPhotoThumbs();
+    }
+  }
+
+  aiScanApplyBtn.addEventListener("click", () => runPhotoScan(true));
+  aiScanPreviewBtn.addEventListener("click", () => runPhotoScan(false));
+
   openUpdateBtn.addEventListener("click", () => {
     jsonInput.value = "";
     msgBox.className = "msg-box";
+    clearSelectedPhotos();
+    manualDetails.open = false;
     resetCopyButtonVisual();
     updateModal.classList.add("open");
   });
@@ -1208,29 +1688,8 @@ Rules:
 
     try {
       const parsed = JSON.parse(cleaned);
-      const { preparedDate, incomingGroups } = parseIncomingCrews(parsed);
-
-      const nowTs = Date.now();
-      const latest = await syncLatestRoster();
-      const { mode, roster: merged } = mergeWithExistingRoster(
-        latest.roster,
-        latest.updatedAtTs,
-        nowTs,
-        preparedDate,
-        incomingGroups
-      );
-
-      await writeSharedRoster(merged, nowTs);
-      state.roster = merged;
-      state.updatedAtTs = nowTs;
-      renderRoster();
-
+      await applyParsedRosterObject(parsed, "Manual JSON");
       jsonInput.value = "";
-      const updatedCrewNames = incomingGroups.map(g => g.crew).join(", ");
-      showMsg(
-        "ok",
-        `[${APP_VERSION}] Updated [${updatedCrewNames}] (${mode}) at ${merged.updatedAt}. Active crews: ${merged.crewGroups.length}.`
-      );
     } catch (err) {
       showMsg("err", err.message || "Could not parse JSON. Check the pasted text and try again.");
     }
