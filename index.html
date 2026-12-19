@@ -417,6 +417,8 @@
     padding: 10px 12px;
     border-radius: 8px;
     font-size: 12px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .msg-box.err { display: block; background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger-text); }
@@ -667,14 +669,14 @@ Rules:
         </div>
       </details>
 
-      <div class="build-note">Version v7.5 • App Check + Auto-Batch AI OCR • Anonymous Auth Mode</div>
+      <div class="build-note">Version v7.6 • Fast Low-Latency AI OCR + Wake Lock & Resume • Anonymous Auth Mode</div>
     </div>
   </div>
 </div>
 
 <script>
 (function () {
-  const APP_VERSION = "v7.5";
+  const APP_VERSION = "v7.6";
   const ACCESS_PASSWORD = "acroster";
   const AUTH_SESSION_KEY = "daily_crew_roster_unlocked_v1";
   const ID_TOKEN_KEY = "daily_crew_roster_anon_token_v1";
@@ -699,9 +701,9 @@ Rules:
   const RECAPTCHA_ENTERPRISE_SITE_KEY = "6Ldf3kguAAAAACQ0s01DeatWJQXlbJEqrwxgjjnD";
   const AI_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
   const MAX_PHOTOS_PER_SCAN = 30;
-  const AI_BATCH_SIZE = 5;
+  const AI_BATCH_SIZE = 6;
   const AI_BATCH_OVERLAP = 1;
-  const AI_BATCH_PAUSE_MS = 3500;
+  const AI_BATCH_PAUSE_MS = 1200;
 
   const RESET_HOUR = 2;
   const HOLD_RESET_MS = 1200;
@@ -1251,11 +1253,22 @@ Rules:
     }, 1800);
   }
 
+  let batchScanCache = { sig: "", results: {} };
+
+  function resetBatchScanCache() {
+    batchScanCache = { sig: "", results: {} };
+  }
+
+  function getPhotoListSignature(items) {
+    return items.map(it => `${it.file.name}:${it.file.size}:${it.file.lastModified}`).join("|");
+  }
+
   function clearSelectedPhotos() {
     for (const item of selectedPhotos) {
       try { URL.revokeObjectURL(item.previewUrl); } catch (_) {}
     }
     selectedPhotos = [];
+    resetBatchScanCache();
     photoInput.value = "";
     renderPhotoThumbs();
   }
@@ -1283,6 +1296,7 @@ Rules:
         if (aiBusy) return;
         try { URL.revokeObjectURL(item.previewUrl); } catch (_) {}
         selectedPhotos.splice(idx, 1);
+        resetBatchScanCache();
         renderPhotoThumbs();
       });
 
@@ -1317,6 +1331,7 @@ Rules:
       });
     }
     photoInput.value = "";
+    resetBatchScanCache();
     renderPhotoThumbs();
   }
 
@@ -1351,10 +1366,10 @@ Rules:
   }
 
   async function compressPhotoToGenerativePart(file) {
-    // High-clarity OCR preset: 2560px long edge + 0.92 JPEG keeps small digits (empId/time) razor-sharp
-    // while reducing multi-MB phone photos to ~500-800KB for fast, reliable mobile uploads.
-    const MAX_DIM = 2560;
-    const QUALITY = 0.92;
+    // Fast high-clarity OCR preset: 1800px long edge + 0.84 JPEG keeps printed roster digits sharp
+    // while cutting 5G mobile upload size by ~65% for much faster, more reliable multi-page scans.
+    const MAX_DIM = 1800;
+    const QUALITY = 0.84;
     try {
       const bitmapUrl = URL.createObjectURL(file);
       try {
@@ -1484,14 +1499,58 @@ Rules:
     return { preparedDate, crewGroups };
   }
 
+  async function callModelWithFastConfig(ai, aiMod, modelName, parts, responseSchema) {
+    const fastGenConfig = {
+      responseMimeType: "application/json",
+      responseSchema,
+      thinkingConfig: { thinkingLevel: "LOW" }
+    };
+    try {
+      const model = aiMod.getGenerativeModel(ai, {
+        model: modelName,
+        generationConfig: fastGenConfig
+      });
+      const result = await model.generateContent(parts);
+      return result.response.text();
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err || "");
+      // Safety fallback if a specific model/SDK version rejects thinkingConfig
+      if (/thinking|unknown name|invalid.*argument|400/i.test(msg)) {
+        const fallbackModel = aiMod.getGenerativeModel(ai, {
+          model: modelName,
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema
+          }
+        });
+        const result = await fallbackModel.generateContent(parts);
+        return result.response.text();
+      }
+      throw err;
+    }
+  }
+
   async function extractRosterWithAI(photoItems, onProgress) {
     const { ai, aiMod, responseSchema } = await loadFirebaseAI();
+    const sig = getPhotoListSignature(photoItems);
+    if (batchScanCache.sig !== sig) {
+      batchScanCache = { sig, results: {} };
+    }
+
     const batches = buildOverlappingBatches(photoItems);
     const batchResults = [];
     let usedModel = "";
 
     for (let i = 0; i < batches.length; i++) {
       const b = batches[i];
+
+      // Reuse already-completed batches when resuming after an interruption
+      if (batchScanCache.results[i]) {
+        batchResults.push(batchScanCache.results[i].parsed);
+        usedModel = batchScanCache.results[i].modelName || usedModel;
+        continue;
+      }
+
       if (onProgress) {
         onProgress(i + 1, batches.length, b.start + 1, b.end);
       }
@@ -1503,27 +1562,25 @@ Rules:
 
       let batchText = "";
       const modelErrors = [];
-      for (const modelName of AI_MODELS) {
-        try {
-          const model = aiMod.getGenerativeModel(ai, {
-            model: modelName,
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: "application/json",
-              responseSchema
+
+      // Try all models (up to 2 passes if transient network/overload interruption occurred)
+      for (let attempt = 0; attempt < 2 && !batchText; attempt++) {
+        if (attempt > 0) {
+          await new Promise(resolve => setTimeout(resolve, 2200));
+        }
+        for (const modelName of AI_MODELS) {
+          try {
+            const text = await callModelWithFastConfig(ai, aiMod, modelName, parts, responseSchema);
+            if (!text || !text.trim()) throw new Error("AI returned an empty response.");
+            batchText = extractJsonText(text);
+            usedModel = modelName;
+            break;
+          } catch (err) {
+            const msg = String(err && err.message ? err.message : err || "");
+            modelErrors.push(`${modelName}: ${msg}`);
+            if (/401|403|app check|referrer|permission|unauthorized|api key/i.test(msg)) {
+              throw err;
             }
-          });
-          const result = await model.generateContent(parts);
-          const text = result.response.text();
-          if (!text || !text.trim()) throw new Error("AI returned an empty response.");
-          batchText = extractJsonText(text);
-          usedModel = modelName;
-          break;
-        } catch (err) {
-          const msg = String(err && err.message ? err.message : err || "");
-          modelErrors.push(`${modelName}: ${msg}`);
-          if (/401|403|app check|referrer|permission|unauthorized|api key/i.test(msg)) {
-            throw err;
           }
         }
       }
@@ -1532,7 +1589,9 @@ Rules:
         throw new Error(modelErrors.join(" | ") || `AI extraction failed on batch ${i + 1}/${batches.length}.`);
       }
 
-      batchResults.push(JSON.parse(batchText));
+      const parsedBatch = JSON.parse(batchText);
+      batchScanCache.results[i] = { parsed: parsedBatch, modelName: usedModel };
+      batchResults.push(parsedBatch);
 
       if (i < batches.length - 1) {
         await new Promise(resolve => setTimeout(resolve, AI_BATCH_PAUSE_MS));
@@ -1569,23 +1628,47 @@ Rules:
     );
   }
 
+  let activeWakeLock = null;
+
+  async function acquireWakeLock() {
+    try {
+      if ("wakeLock" in navigator && navigator.wakeLock && navigator.wakeLock.request) {
+        activeWakeLock = await navigator.wakeLock.request("screen");
+      }
+    } catch (_) {}
+  }
+
+  function releaseWakeLock() {
+    if (activeWakeLock) {
+      try { activeWakeLock.release(); } catch (_) {}
+      activeWakeLock = null;
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && aiBusy) {
+      acquireWakeLock();
+    }
+  });
+
   async function runPhotoScan() {
     if (aiBusy || selectedPhotos.length === 0) return;
     aiBusy = true;
     aiScanApplyBtn.disabled = true;
     const origApplyLabel = aiScanApplyBtn.textContent;
+    await acquireWakeLock();
 
     try {
       const count = selectedPhotos.length;
       aiScanApplyBtn.textContent = "Scanning...";
-      showMsg("info", `Reading ${count} photo${count > 1 ? "s" : ""} with Gemini AI... (usually 3–8 seconds)`);
+      showMsg("info", `Reading ${count} photo${count > 1 ? "s" : ""} with Gemini AI... Keep Safari open.`);
 
       const { parsed, modelName, batchCount } = await extractRosterWithAI(
         selectedPhotos,
         (batchIdx, totalBatches, pStart, pEnd) => {
           const batchTag = totalBatches > 1 ? `Batch ${batchIdx}/${totalBatches} (pages ${pStart}–${pEnd})` : `${count} photo${count > 1 ? "s" : ""}`;
           aiScanApplyBtn.textContent = totalBatches > 1 ? `Scanning ${batchIdx}/${totalBatches}...` : "Scanning...";
-          showMsg("info", `Reading ${batchTag} with Gemini AI...`);
+          showMsg("info", `Reading ${batchTag} with Gemini AI... Keep Safari open.`);
         }
       );
 
@@ -1596,14 +1679,21 @@ Rules:
       jsonInput.value = "";
     } catch (err) {
       const rawMsg = String(err && err.message ? err.message : err || "AI scan failed.");
-      let friendly = rawMsg;
+      const savedBatches = Object.keys(batchScanCache.results || {}).length;
+      const resumeHint = savedBatches > 0 ? ` (${savedBatches} completed batch${savedBatches > 1 ? "es" : ""} saved — tap Scan & Apply to resume!)` : "";
+      let friendly = rawMsg + resumeHint;
       if (/referrer|403|API_KEY_HTTP_REFERRER_BLOCKED/i.test(rawMsg)) {
         friendly = `AI OCR is restricted to https://harujk.github.io/roster/ only. (${rawMsg})`;
+      } else if (/load failed|failed to fetch|networkerror/i.test(rawMsg)) {
+        friendly = `Connection interrupted (screen locked or left Safari). Keep Safari open and tap Scan & Apply to retry.${resumeHint}\nDetails: ${rawMsg}`;
+      } else if (/overloaded|503/i.test(rawMsg)) {
+        friendly = `Gemini servers are temporarily busy. Wait a few seconds and tap Scan & Apply again.${resumeHint}\nDetails: ${rawMsg}`;
       } else if (/429|quota|resource_exhausted/i.test(rawMsg)) {
-        friendly = `AI quota/rate-limit error — Details: ${rawMsg}`;
+        friendly = `AI rate limit reached. Wait 30–60 seconds and tap Scan & Apply again.${resumeHint}\nDetails: ${rawMsg}`;
       }
       showMsg("err", friendly);
     } finally {
+      releaseWakeLock();
       aiBusy = false;
       aiScanApplyBtn.textContent = origApplyLabel;
       renderPhotoThumbs();
